@@ -55,6 +55,8 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--li
 .tag.src{background:light-dark(#fff1d6,#3a2d12)}
 .timer{margin-inline-start:auto;font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
 .timer.low{color:var(--acc)}
+.timer.qt{font-size:17px;color:var(--sea)}.timer.qt.low{color:var(--acc)}.timer.qt+.timer{margin-inline-start:12px}
+.tmr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.tin{margin-top:14px;display:inline-flex;align-items:center;gap:6px;color:var(--mute)}.tin input{width:76px;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 .bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-bottom:14px}.bar i{display:block;height:100%;background:var(--sea)}
 .qtext{font-size:19px;font-weight:500;line-height:1.5}
 .qimg{display:block;max-width:100%;max-height:340px;margin:12px auto;border-radius:10px;background:#fff}
@@ -157,10 +159,10 @@ const D={"img":{"gallA":"data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBD
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='medquiz.v1';
-const PARTS=['studied','prefs','stats','ov','hist','sess','tlog'];
-let S={stats:{},ov:{},hist:[],tlog:[],sess:null,studied:{},prefs:{sel:{},cfg:{}},ts:{}};
+const PARTS=['studied','prefs','stats','ov','hist','sess','tlog','seen'];
+let S={seen:{},stats:{},ov:{},hist:[],tlog:[],sess:null,studied:{},prefs:{sel:{},cfg:{}},ts:{}};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
-for(const k of ['stats','ov','studied'])if(!S[k]||typeof S[k]!=='object')S[k]={};
+for(const k of ['stats','ov','studied','seen'])if(!S[k]||typeof S[k]!=='object')S[k]={};
 if(!Array.isArray(S.hist))S.hist=[];if(!Array.isArray(S.tlog))S.tlog=[];
 if(!S.prefs||typeof S.prefs!=='object')S.prefs={};if(!S.prefs.sel)S.prefs.sel={};if(!S.prefs.cfg)S.prefs.cfg={};
 if(!S.ts||typeof S.ts!=='object'){S.ts={};
@@ -177,7 +179,7 @@ const tk=q=>q.l+':'+q.t;
 const ans=q=>q.id in S.ov?S.ov[q.id]:q.a;
 const shuf=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const L=['1','2','3','4','5','6'];
-let cfg=Object.assign({course:null,mode:'bank',count:20,order:'rand',wrongOnly:false,examMix:'mix'},S.prefs.cfg,{course:null});
+let cfg=Object.assign({course:null,mode:'bank',count:20,order:'rand',wrongOnly:false,examMix:'mix',fresh:false,qT:false,qSec:60,tT:false,tMin:20,exMin:90},S.prefs.cfg,{course:null});
 let timerId=null, scr='home', openL=new Set();
 
 /* ---------- account sync (works inside Claude; the offline file stays on the device) ---------- */
@@ -304,7 +306,7 @@ function setup(keepScroll){
     return `<div class="les"><div class="lrow"><input type="checkbox" data-l="${k}" aria-label="סימון כל השיעור ${esc(n)} כנלמד" ${done===ts.length?'checked':''} ${done&&done<ts.length?'data-ind="1"':''}>
     <button class="lname" data-x="${k}" aria-expanded="${open}"><b>${i+1}. ${esc(n)}</b><span class="cnt">${done}/${ts.length}</span><span class="chev" aria-hidden="true">◀</span></button></div>
     ${open?`<div class="topics">${ts.map((t,j)=>`<label class="trow"><input type="checkbox" data-t="${k}:${j}" ${st[k+':'+j]?'checked':''}><span>${esc(t)}</span><small>${cnt[k+':'+j]||0} שאלות</small></label>`).join('')}</div>`:''}</div>`}).join('');
-  const modes=[['bank','שאלות המאגר','בדיוק כמו במאגר, עם אותן תשובות'],['gen','שאלות נוספות','שאלות שנכתבו לפי החוברת'],['mix','משולב','מאגר ושאלות נוספות יחד'],['exam','מבחן הכנה','50 שאלות · 90 דקות · תשובות רק בסוף']];
+  const modes=[['bank','שאלות המאגר','בדיוק כמו במאגר, עם אותן תשובות'],['gen','שאלות נוספות','שאלות שנכתבו לפי החוברת'],['mix','משולב','מאגר ושאלות נוספות יחד'],['exam','מבחן הכנה',`50 שאלות · ${cfg.exMin} דקות · תשובות רק בסוף`]];
   const exam=cfg.mode==='exam';
   const sel=selSet(c);
   const src=srcOf(c);const tcnt={};src.forEach(q=>{const k=tk(q);tcnt[k]=(tcnt[k]||0)+1});
@@ -320,14 +322,20 @@ function setup(keepScroll){
     <div class="modes">${modes.map(([k,t,s])=>`<button class="mode" data-m="${k}" aria-pressed="${cfg.mode===k}"><b>${t}</b><span>${s}</span></button>`).join('')}</div>
     <div class="step"><em>2</em>נושאים לחידון (רק מה שלמדת)</div>${picker}
     ${exam?`<div class="step"><em>3</em>הרכב המבחן</div><div class="row" id="mix">${[['mix','30 מהמאגר + 20 נוספות'],['bank','50 מהמאגר בלבד']].map(([k,t])=>`<button class="pill" data-v="${k}" aria-pressed="${cfg.examMix===k}">${t}</button>`).join('')}</div>
-    <p class="note">השאלות נבחרות באקראי מהנושאים שבחרת, בפריסה לפי משקל כל נושא. הטיימר רץ 90 דקות. במהלך המבחן לא רואים תשובות, הכל מופיע בסיכום. כל שאלה שווה 2 נקודות (אם יש פחות מ-50 שאלות בנושאים שבחרת, הניקוד מחולק כך שהסכום יהיה 100).</p>`:
+    <p class="note">השאלות נבחרות באקראי מהנושאים שבחרת, בפריסה לפי משקל כל נושא. הטיימר רץ לפי הזמן שבחרת למטה. במהלך המבחן לא רואים תשובות, הכל מופיע בסיכום. כל שאלה שווה 2 נקודות (אם יש פחות מ-50 שאלות בנושאים שבחרת, הניקוד מחולק כך שהסכום יהיה 100).</p>`:
     `<div class="step"><em>3</em>אפשרויות</div><label class="f" style="margin-top:0">מספר שאלות</label><div class="row" id="cnt">${[10,20,30,50,0].map(n=>`<button class="pill" data-v="${n}" aria-pressed="${cfg.count===n}">${n||'כל השאלות בנושאים שסימנתי'}</button>`).join('')}</div>
     <label class="f">סדר</label><div class="row" id="ord">${[['rand','אקראי'],['seq','לפי הסדר']].map(([k,t])=>`<button class="pill" data-v="${k}" aria-pressed="${cfg.order===k}">${t}</button>`).join('')}</div>
     <label class="chk"><input type="checkbox" id="wo" ${cfg.wrongOnly?'checked':''}> רק שאלות שטעיתי בהן בעבר</label>
     <p class="note">אחרי כל שאלה תראה אם צדקת ותמיד יופיע הסבר למה התשובה נכונה.</p>`}
+    <div class="step" style="margin-top:18px"><em>${exam?4:'+'}</em>סבבים וטיימר</div>
+    <label class="chk" style="margin-top:0"><input type="checkbox" id="fr" ${cfg.fresh?'checked':''}> רק שאלות שלא הופיעו בסבבים הקודמים</label>
+    <p class="note" style="margin-top:4px">כל חידון ייקח קודם שאלות שעוד לא הופיעו לך מהנושאים שבחרת. כשנגמרות השאלות החדשות, מתחיל סבב חדש. לא חל כשבוחרים "כל השאלות".</p>
+    <div class="tmr"><label class="chk"><input type="checkbox" id="qt" ${cfg.qT?'checked':''}> טיימר לכל שאלה</label><span class="tin"><input type="number" id="qsec" min="5" max="600" step="5" value="${cfg.qSec}" inputmode="numeric" aria-label="שניות לשאלה"> שניות</span></div>
+    ${exam?`<div class="tmr"><label class="chk" style="cursor:default">זמן לכל המבחן</label><span class="tin"><input type="number" id="exmin" min="1" max="300" value="${cfg.exMin}" inputmode="numeric" aria-label="דקות למבחן"> דקות</span></div>`:
+    `<div class="tmr"><label class="chk"><input type="checkbox" id="tt" ${cfg.tT?'checked':''}> טיימר לכל החידון</label><span class="tin"><input type="number" id="tmin" min="1" max="300" value="${cfg.tMin}" inputmode="numeric" aria-label="דקות לחידון"> דקות</span></div>`}
     <div class="avail" id="av"></div><button class="go" id="go">התחל</button></section></div>`;
   app.querySelectorAll('[data-ind]').forEach(i=>i.indeterminate=true);
-  const persist=()=>{S.prefs.cfg={mode:cfg.mode,count:cfg.count,order:cfg.order,wrongOnly:cfg.wrongOnly,examMix:cfg.examMix}};
+  const persist=()=>{S.prefs.cfg={mode:cfg.mode,count:cfg.count,order:cfg.order,wrongOnly:cfg.wrongOnly,examMix:cfg.examMix,fresh:cfg.fresh,qT:cfg.qT,qSec:cfg.qSec,tT:cfg.tT,tMin:cfg.tMin,exMin:cfg.exMin}};
   // studied marking
   const mark=(keys,on)=>{const sl=selSet(c);keys.forEach(k=>{if(on){st[k]=1;sl.add(k)}else{delete st[k];sl.delete(k)}});setSel(c,sl);save('studied','prefs');setup(true)};
   app.querySelectorAll('[data-l]').forEach(i=>i.onchange=()=>{const k=i.dataset.l;mark(les(c,k)[2].map((_,j)=>k+':'+j),i.checked)});
@@ -343,11 +351,13 @@ function setup(keepScroll){
   const pills=(id,key,num)=>{const r=$('#'+id);if(!r)return;r.querySelectorAll('.pill').forEach(b=>b.onclick=()=>{cfg[key]=num?+b.dataset.v:b.dataset.v;r.querySelectorAll('.pill').forEach(x=>x.setAttribute('aria-pressed',x===b));persist();save('prefs');avail()})};
   pills('cnt','count',1);pills('ord','order');pills('mix','examMix');
   if($('#wo'))$('#wo').onchange=e=>{cfg.wrongOnly=e.target.checked;persist();save('prefs');avail()};
+  const ck=(id,key)=>{const e=$('#'+id);if(e)e.onchange=()=>{cfg[key]=e.checked;persist();save('prefs');avail()}};ck('fr','fresh');ck('qt','qT');ck('tt','tT');
+  const nm=(id,key,lo,hi)=>{const e=$('#'+id);if(e)e.onchange=()=>{let v=Math.round(+e.value);if(!(v>=lo))v=lo;if(v>hi)v=hi;e.value=v;cfg[key]=v;persist();save('prefs')}};nm('qsec','qSec',5,600);nm('tmin','tMin',1,300);nm('exmin','exMin',1,300);
   function avail(){
     const n=pool(c).length;
-    if(exam){const nb=pool(c).filter(q=>!q.g).length,ng=n-nb;$('#av').textContent=n?`בנושאים שבחרת: ${nb} שאלות מאגר · ${ng} שאלות נוספות · המבחן יכלול ${Math.min(50,cfg.examMix==='bank'?nb:n)} שאלות`:'בחר לפחות נושא אחד שלמדת';$('#go').disabled=!(cfg.examMix==='bank'?nb:n);return}
+    if(exam){const nb=pool(c).filter(q=>!q.g).length,ng=n-nb;$('#av').textContent=n?`בנושאים שבחרת: ${nb} שאלות מאגר · ${ng} שאלות נוספות · המבחן יכלול ${Math.min(50,cfg.examMix==='bank'?nb:n)} שאלות${cfg.fresh?` · ${unseenN(pool(c))} עוד לא הופיעו בסבב הנוכחי`:''}`:'בחר לפחות נושא אחד שלמדת';$('#go').disabled=!(cfg.examMix==='bank'?nb:n);return}
     const ap=$('#cnt [data-v="0"]');if(ap)ap.textContent=`כל השאלות בנושאים שסימנתי (${n})`;
-    $('#av').textContent=n?`${n} שאלות זמינות${cfg.count&&cfg.count<n?` · ייבחרו ${cfg.count}`:''}`:(sel.size?'אין שאלות שמתאימות לבחירה הזו':'בחר לפחות נושא אחד שלמדת');$('#go').disabled=!n;
+    $('#av').textContent=n?`${n} שאלות זמינות${cfg.count&&cfg.count<n?` · ייבחרו ${cfg.count}`:''}${cfg.fresh?` · ${unseenN(pool(c))} מהן עוד לא הופיעו בסבב הנוכחי`:''}`:(sel.size?'אין שאלות שמתאימות לבחירה הזו':'בחר לפחות נושא אחד שלמדת');$('#go').disabled=!n;
   }
   avail();
   $('#go').onclick=()=>start(c);
@@ -408,19 +418,29 @@ function strat(arr,n){
   Object.keys(by).forEach(k=>{const take=Math.floor(n*by[k].length/tot);out.push(...shuf(by[k]).slice(0,take))});
   const rest=shuf(arr.filter(q=>!out.includes(q)));out.push(...rest.slice(0,n-out.length));return out;
 }
+function unseenN(arr){return arr.filter(q=>!S.seen[q.id]).length}
+function pickFresh(arr,n,pf){
+  n=Math.min(n||arr.length,arr.length);
+  if(!cfg.fresh||n>=arr.length)return pf(arr,n);
+  const un=arr.filter(q=>!S.seen[q.id]);
+  if(un.length>=n)return pf(un,n);
+  arr.forEach(q=>delete S.seen[q.id]);save('seen');
+  const rest=arr.filter(q=>!un.includes(q));return [...un,...pf(rest,n-un.length)];
+}
 function pickExam(c){
   const p=pool(c),B=p.filter(q=>!q.g),G=p.filter(q=>q.g);
-  if(cfg.examMix==='bank')return shuf(strat(B,Math.min(50,B.length)));
+  if(cfg.examMix==='bank')return shuf(pickFresh(B,Math.min(50,B.length),strat));
   let nb=Math.min(30,B.length),ng=Math.min(50-nb,G.length);nb=Math.min(50-ng,B.length);
-  return shuf([...strat(B,nb),...strat(G,ng)]);
+  return shuf([...pickFresh(B,nb,strat),...pickFresh(G,ng,strat)]);
 }
 function mkQ(q){const idx=q.o.map((_,i)=>i);return {id:q.id,perm:q.g?shuf(idx):idx,pick:null,fl:0}}
 function start(c){
   let qs;
   if(cfg.mode==='exam')qs=pickExam(c);
-  else{qs=pool(c);if(cfg.order==='rand'||cfg.mode!=='bank')qs=shuf(qs);else qs=qs.slice().sort((a,b)=>(a.n||0)-(b.n||0));if(cfg.count)qs=qs.slice(0,cfg.count)}
+  else{const seq=cfg.order!=='rand'&&cfg.mode==='bank',byN=l=>l.slice().sort((a,b)=>(a.n||0)-(b.n||0));
+    qs=pickFresh(pool(c),cfg.count,(l,k)=>(seq?byN(l):shuf(l)).slice(0,k));qs=seq?byN(qs):shuf(qs)}
   if(!qs.length)return;
-  S.sess={course:c.id,mode:cfg.mode,fb:cfg.mode==='exam'?'end':'now',qs:qs.map(mkQ),i:0,done:false,t0:Date.now(),dur:cfg.mode==='exam'?90*60*1000:0};
+  S.sess={course:c.id,mode:cfg.mode,fb:cfg.mode==='exam'?'end':'now',qs:qs.map(mkQ),i:0,done:false,t0:Date.now(),dur:cfg.mode==='exam'?cfg.exMin*60000:(cfg.tT?cfg.tMin*60000:0),qd:cfg.qT?cfg.qSec*1000:0};
   save('sess');run();
 }
 const byId={};D.courses.forEach(c=>allQ(c).forEach(q=>byId[q.id]=q));
@@ -429,25 +449,31 @@ function run(){
   if(s.done)return results();
   scr='quiz';
   setHead(c.name,s.mode==='exam'?'מבחן הכנה':s.mode==='gen'?'שאלות נוספות':s.mode==='mix'?'תרגול משולב':'שאלות המאגר',true);
-  clearInterval(timerId);if(s.dur)timerId=setInterval(tick,1000);
+  clearInterval(timerId);if(s.dur||s.qd)timerId=setInterval(tick,250);
   show();
 }
 function left(){const s=S.sess;return s.dur-(Date.now()-s.t0)}
 function fmt(ms){ms=Math.max(0,ms);const m=Math.floor(ms/60000),x=Math.floor(ms/1000)%60;return `${m}:${String(x).padStart(2,'0')}`}
-function tick(){const t=$('#tm');const l=left();if(t){t.textContent=fmt(l);t.classList.toggle('low',l<5*60000)}if(l<=0){clearInterval(timerId);finish()}}
+function tick(){const s=S.sess;if(!s||s.done||scr!=='quiz')return;
+  if(s.dur){const t=$('#tm');const l=left();if(t){t.textContent=fmt(l);t.classList.toggle('low',l<5*60000)}if(l<=0){clearInterval(timerId);finish();return}}
+  const it=s.qs[s.i];if(s.qd&&it&&it.dl&&it.pick===null&&!it.to){const l=it.dl-Date.now(),e=$('#qtm');if(e){e.textContent='⏱ '+fmt(l);e.classList.toggle('low',l<=10000)}if(l<=0)qTimeout()}}
+function qTimeout(){const s=S.sess,it=s.qs[s.i],q=byId[it.id];it.to=1;S.seen[q.id]=1;save('seen');
+  if(s.fb==='now'){record(q,false);save('sess','stats');show()}
+  else{save('sess');if(s.i<s.qs.length-1){s.i++;save('sess');show()}else show()}}
 function show(){
   const s=S.sess,c=C(s.course),it=s.qs[s.i],q=byId[it.id];
   if(!q){s.qs.splice(s.i,1);if(!s.qs.length){S.sess=null;save('sess');return home()}s.i=Math.min(s.i,s.qs.length-1);return show()}
-  const a=ans(q),answered=it.pick!==null,reveal=answered&&s.fb==='now',ex=s.mode==='exam';
+  if(s.qd&&it.pick===null&&!it.to&&!it.dl){it.dl=Date.now()+s.qd;save('sess')}
+  const a=ans(q),answered=it.pick!==null||!!it.to,reveal=answered&&s.fb==='now',ex=s.mode==='exam';
   const img=q.img?(q.img[0]==='@'?D.img[q.img.slice(1)]:q.img):null;
   const src=q.g?'שאלה נוספת':`מאגר · שאלה ${q.n}`;
   const nAns=s.qs.filter(x=>x.pick!==null).length;
-  app.innerHTML=`<div class="qwrap ${ex?'ex':''}"><div><div class="qtop"><span class="tag">${esc(lname(c,q.l))}</span>${tname(c,q)?`<span class="tag">${esc(tname(c,q))}</span>`:''}<span class="tag src">${src}</span>${s.dur?`<span class="timer" id="tm">${fmt(left())}</span>`:''}</div>
+  app.innerHTML=`<div class="qwrap ${ex?'ex':''}"><div><div class="qtop"><span class="tag">${esc(lname(c,q.l))}</span>${tname(c,q)?`<span class="tag">${esc(tname(c,q))}</span>`:''}<span class="tag src">${src}</span>${s.qd&&it.pick===null&&!it.to?`<span class="timer qt" id="qtm">⏱ ${fmt(it.dl-Date.now())}</span>`:''}${s.dur?`<span class="timer" id="tm">${fmt(left())}</span>`:''}</div>${it.to&&!reveal?'<div class="note" style="margin:0 0 6px;color:var(--bad)">נגמר הזמן לשאלה הזו</div>':''}
   <div class="bar"><i style="width:${100*(s.i+1)/s.qs.length}%"></i></div>
   <div class="note" style="margin:0 0 6px">שאלה ${s.i+1} מתוך ${s.qs.length}</div>
   <div class="qtext">${esc(q.q)}</div>${img?`<img class="qimg" src="${img}" alt="איור לשאלה">`:''}
   <div class="opts">${it.perm.map((oi,k)=>{let cl='';if(reveal){if(oi===a)cl='ok';else if(oi===it.pick)cl='bad'}else if(it.pick===oi)cl='sel';
-    return `<button class="opt ${cl}" data-o="${oi}" ${reveal&&!s.edit?'disabled':''}><span class="k">${L[k]}</span><span>${esc(q.o[oi])}</span></button>`}).join('')}</div>
+    return `<button class="opt ${cl}" data-o="${oi}" ${(reveal&&!s.edit)||(it.to&&!s.edit)?'disabled':''}><span class="k">${L[k]}</span><span>${esc(q.o[oi])}</span></button>`}).join('')}</div>
   ${reveal?fbBox(q,it.pick===a,a,it):''}
   <div class="nav"><button id="prev" ${s.i?'':'disabled'}>הקודמת</button>${ex?`<button id="flag">${it.fl?'בטל סימון':'סמן לחזרה'}</button>`:''}<button class="pri" id="next">${s.i===s.qs.length-1?(ex?'הגש מבחן':'סיום'):'הבאה'}</button></div>
   <p class="kbd">מקלדת: 1-4 לבחירת תשובה · Enter לשאלה הבאה</p></div>
@@ -475,7 +501,7 @@ function othersW(q,it,a){if(!hasW(q))return '';const g=new Map();it.perm.forEach
   return `<details class="wd"><summary>למה ${it.pick===a||it.pick===null?'שאר':'יתר'} התשובות שגויות</summary><ul>${[...g].map(([t,ks])=>`<li><b>${ks.join(', ')}.</b> ${esc(t)}</li>`).join('')}</ul></details>`}
 function fbBox(q,ok,a,it){
   const s=S.sess;
-  return `<div class="fb ${ok?'ok':'bad'}" role="status"><b>${ok?'נכון!':'לא נכון.'}</b> ${ok?'':`התשובה הנכונה: ${L[it.perm.indexOf(a)]}. ${esc(q.o[a])}`}
+  return `<div class="fb ${ok?'ok':'bad'}" role="status"><b>${ok?'נכון!':it.to&&it.pick===null?'נגמר הזמן.':'לא נכון.'}</b> ${ok?'':`התשובה הנכונה: ${L[it.perm.indexOf(a)]}. ${esc(q.o[a])}`}
   ${!ok&&hasW(q)&&it.pick!==null&&q.w[it.pick]?`<div class="why"><b>למה התשובה שבחרת (${L[it.perm.indexOf(it.pick)]}) שגויה: </b>${esc(q.w[it.pick])}</div>`:''}
   ${q.e?`<div style="margin-top:6px"><b style="font-size:15px">הסבר: </b>${esc(q.e)}</div>`:''}
   ${othersW(q,it,a)}
@@ -487,7 +513,8 @@ function choose(oi){
   const s=S.sess,it=s.qs[s.i],q=byId[it.id];
   if(s.edit){S.ov[q.id]=oi;s.edit=false;const st=S.stats[q.id];if(st)st[2]=it.pick===oi?0:1;save('ov','stats');show();return}
   if(s.fb==='now'&&it.pick!==null)return;
-  it.pick=oi;
+  if(it.to)return;
+  it.pick=oi;S.seen[q.id]=1;save('seen');
   if(s.fb==='now'){record(q,oi===ans(q));save('sess','stats')}else save('sess');
   show();
 }
@@ -495,7 +522,7 @@ function finish(){
   const s=S.sess;clearInterval(timerId);if(s.done)return results();
   if(s.fb!=='now')s.qs.forEach(it=>{if(it.pick!==null&&byId[it.id])record(byId[it.id],it.pick===ans(byId[it.id]))});
   s.done=true;s.t1=Date.now();
-  {const r={};s.qs.forEach(it=>{const q=byId[it.id];if(!q||it.pick===null)return;const k=tk(q),x=r[k]=r[k]||[0,0];x[1]++;if(it.pick===ans(q))x[0]++});
+  {const r={};s.qs.forEach(it=>{const q=byId[it.id];if(!q||(it.pick===null&&!it.to))return;const k=tk(q),x=r[k]=r[k]||[0,0];x[1]++;if(it.pick===ans(q))x[0]++});
    if(Object.keys(r).length){S.tlog.push({c:s.course,m:s.mode,t:s.t1,r});if(S.tlog.length>300)S.tlog.splice(0,S.tlog.length-300)}}
   if(s.mode==='exam'){const ok=s.qs.filter(it=>byId[it.id]&&it.pick===ans(byId[it.id])).length;const d=new Date();S.hist.push({c:s.course,s:Math.round(100*ok/s.qs.length),d:`${d.getDate()}.${d.getMonth()+1} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`});if(S.hist.length>50)S.hist.shift()}
   save('sess','stats','hist','tlog');results();
@@ -514,7 +541,7 @@ function results(onlyWrong){
   <div class="nav"><button class="pri" id="again">חידון חדש</button>${ok<n?'<button id="retry">תרגל רק את הטעויות</button>':''}</div>
   <h2>סקירת התשובות</h2><div class="row"><button class="pill" id="fa" aria-pressed="${!onlyWrong}">הכל</button><button class="pill" id="fw" aria-pressed="${!!onlyWrong}">רק טעויות (${n-ok})</button></div>
   <div class="panel">${list.map(({it,q})=>{const a=ans(q);return `<div class="rev"><div class="note" style="margin:0">${esc(lname(c,q.l))} · ${esc(tname(c,q))} · ${q.g?'שאלה נוספת':'מאגר שאלה '+q.n}</div><div class="qtext">${esc(q.q)}</div>
-    ${it.perm.map((oi,k)=>oi===a||oi===it.pick?`<div class="o ${oi===a?'ok':'bad'}">${L[k]}. ${esc(q.o[oi])} ${oi===a?'✓':'✗ (התשובה שלך)'}</div>${oi!==a&&hasW(q)&&q.w[oi]?`<div class="why"><b>למה זה שגוי: </b>${esc(q.w[oi])}</div>`:''}`:'').join('')}${it.pick===null?'<div class="note">לא נענתה</div>':''}${q.e?`<div class="note"><b>הסבר:</b> ${esc(q.e)}</div>`:''}${othersW(q,it,a)}</div>`}).join('')||'<p>אין טעויות. כל הכבוד!</p>'}</div></div>`;
+    ${it.perm.map((oi,k)=>oi===a||oi===it.pick?`<div class="o ${oi===a?'ok':'bad'}">${L[k]}. ${esc(q.o[oi])} ${oi===a?'✓':'✗ (התשובה שלך)'}</div>${oi!==a&&hasW(q)&&q.w[oi]?`<div class="why"><b>למה זה שגוי: </b>${esc(q.w[oi])}</div>`:''}`:'').join('')}${it.pick===null?`<div class="note">${it.to?'נגמר הזמן':'לא נענתה'}</div>`:''}${q.e?`<div class="note"><b>הסבר:</b> ${esc(q.e)}</div>`:''}${othersW(q,it,a)}</div>`}).join('')||'<p>אין טעויות. כל הכבוד!</p>'}</div></div>`;
   $('#again').onclick=()=>{S.sess=null;save('sess');cfg.course=c.id;setup()};
   if($('#retry'))$('#retry').onclick=()=>{const w=rows.filter(r=>!r.ok).map(r=>byId[r.it.id]);S.sess={course:c.id,mode:s.mode==='exam'?'mix':s.mode,fb:'now',qs:shuf(w).map(mkQ),i:0,done:false,t0:Date.now(),dur:0};save('sess');run()};
   $('#fa').onclick=()=>results(false);$('#fw').onclick=()=>results(true);
